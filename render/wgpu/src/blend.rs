@@ -58,6 +58,7 @@ impl BlendType {
                 BlendType::Complex(ComplexBlend::HardLight)
             }
             RenderBlendMode::Shader(shader) => BlendType::Shader(shader),
+            RenderBlendMode::Replace => BlendType::Trivial(TrivialBlend::Replace),
         }
     }
 
@@ -72,6 +73,7 @@ pub enum TrivialBlend {
     Add,
     Subtract,
     Screen,
+    Replace
 }
 
 impl TrivialBlend {
@@ -103,6 +105,7 @@ impl TrivialBlend {
                 },
                 alpha: wgpu::BlendComponent::OVER,
             },
+            TrivialBlend::Replace => wgpu::BlendState::REPLACE,
         }
     }
 }

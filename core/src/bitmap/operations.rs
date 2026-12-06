@@ -1071,15 +1071,107 @@ pub fn copy_pixels<'gc>(
         return;
     }
 
-    copy_on_cpu(
-        context.gc(),
-        context.renderer,
-        source_bitmap,
-        target,
-        source_region,
-        dest_region,
-        (source_transparency && !transparency) || merge_alpha,
-    );
+    let source_is_cpu = source_bitmap.can_read(source_region);
+    let dest_is_cpu = target.can_read(dest_region);
+    if (true || !source_is_cpu || !dest_is_cpu) && true {
+        let transform = Transform {
+            matrix: Matrix::translate(Twips::from_pixels_i32(dest_min_x - src_min_x), Twips::from_pixels_i32(dest_min_y - src_min_y)),
+            tz: 0.0,
+            color_transform: ColorTransform::IDENTITY,
+            perspective_projection: None
+        };
+        let mut transform_stack = ruffle_render::transform::TransformStack::new();
+        transform_stack.push(&transform);
+        let mut cache_draws = vec![];
+        let mut render_context = RenderContext {
+            renderer: context.renderer,
+            commands: CommandList::new(),
+            cache_draws: &mut cache_draws,
+            gc_context: context.gc_context,
+            library: context.library,
+            ui: context.ui,
+            transform_stack: &mut transform_stack,
+            is_offscreen: true,
+            use_bitmap_cache: false,
+            stage: context.stage,
+            player_runtime: context.avm2.player_runtime,
+        };
+
+        let clip_mat = if
+               src_min_x == 0
+            && src_min_y == 0
+            && src_width as i64 >= source_bitmap.width() as i64
+            && src_height as i64 >= source_bitmap.height() as i64
+        {
+            None
+        }
+        else {
+            Some(transform.matrix * Matrix {
+                a: (src_width).max(0) as f32,
+                b: 0.0,
+                c: 0.0,
+                d: (src_height).max(0) as f32,
+                tx: Twips::from_pixels_i32(src_min_x),
+                ty: Twips::from_pixels_i32(src_min_y)
+            })
+        };
+        //let clip_mat = None;
+
+        if let Some(clip_mat) = clip_mat {
+            render_context.commands.push_mask();
+            render_context.commands.draw_rect(swf::Color::BLACK, clip_mat);
+            render_context.commands.activate_mask();
+        }
+
+        source_bitmap.render(false, &mut render_context, PixelSnapping::Never);
+
+        if let Some(clip_mat) = clip_mat {
+            render_context.commands.deactivate_mask();
+            render_context.commands.draw_rect(swf::Color::BLACK, clip_mat);
+            render_context.commands.pop_mask();
+        }
+
+        let handle = target.bitmap_handle(render_context.gc(), render_context.renderer);
+
+        let commands = if (source_transparency && !transparency) || merge_alpha {
+            render_context.commands
+        } else {
+            let mut commands = CommandList::new();
+            commands.blend(
+                render_context.commands,
+                RenderBlendMode::Replace,
+            );
+            commands
+        };
+
+        let (target, old_dirty_area) = target.overwrite_cpu_pixels_from_gpu(context.gc());
+        // If we have another dirty area to preserve, expand this to include it
+        let mut dirty_region = dest_region;
+        if let Some(old_dirty_area) = old_dirty_area {
+            dirty_region.union(old_dirty_area);
+        }
+        let mut write = target.borrow_mut(context.gc());
+
+        assert!(cache_draws.is_empty());
+        let image = context.renderer.render_offscreen(handle, commands, context.stage.quality(), dirty_region);
+        if let Some(sync_handle) = image {
+            write.set_gpu_dirty(context.gc(), sync_handle, dirty_region);
+        }
+        else {
+            tracing::warn!("no sync handle");
+        }
+    }
+    else {
+        copy_on_cpu(
+            context.gc(),
+            context.renderer,
+            source_bitmap,
+            target,
+            source_region,
+            dest_region,
+            (source_transparency && !transparency) || merge_alpha,
+        );
+    }
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -1397,7 +1489,7 @@ pub fn draw<'gc>(
     // - We are using a bitmapdata as a source
     // - We aren't using impactful blend modes
     // - We don't have a scale component of the transform matrix
-    if let IBitmapDrawable::BitmapData(source) = &source {
+    /*if let IBitmapDrawable::BitmapData(source) = &source {
         // This seems to do nothing in Flash, regardless of the pixel contents
         // of the source BitmapData. Note - this is different from drawing a 'Bitmap'
         // with the same underlying 'BitmapData'
@@ -1465,8 +1557,14 @@ pub fn draw<'gc>(
                 }
                 return Ok(());
             }
+            else {
+                //println!("not both cpu");
+            }
         }
-    }
+        else {
+            //println!("bad blend mode");
+        }
+    }*/
 
     let mut transform_stack = ruffle_render::transform::TransformStack::new();
     transform_stack.push(&transform);

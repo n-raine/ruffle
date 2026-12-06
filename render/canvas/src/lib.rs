@@ -407,6 +407,7 @@ impl WebCanvasRenderBackend {
             RenderBlendMode::Builtin(BlendMode::Overlay) => "overlay",
             RenderBlendMode::Builtin(BlendMode::HardLight) => "hard-light",
             RenderBlendMode::Shader(_) => "source-over", // Canvas does not support shaders
+            RenderBlendMode::Replace => "copy",
         };
         self.context
             .set_global_composite_operation(mode)

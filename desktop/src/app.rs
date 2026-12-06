@@ -14,6 +14,7 @@ use ruffle_core::events::{ImeEvent, ImeNotification, PlayerNotification};
 use ruffle_core::swf::HeaderExt;
 use ruffle_frontend_utils::content::ContentDescriptor;
 use ruffle_render::backend::ViewportDimensions;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -49,6 +50,9 @@ struct MainWindow {
     time: Instant,
     next_frame_time: Option<Instant>,
     event_loop_proxy: EventLoopProxy<RuffleEvent>,
+
+    frame_times: VecDeque<f64>,
+    frame: u64,
 }
 
 impl MainWindow {
@@ -383,6 +387,7 @@ impl MainWindow {
         // Core loop
         // [NA] This used to be called `MainEventsCleared`, but I think the behaviour is different now.
         // We should look at changing our tick to happen somewhere else if we see any behavioural problems.
+        let start = Instant::now();
         if matches!(self.loaded, LoadingState::Loaded) {
             let new_time = Instant::now();
             let dt = FloatDuration::from_std(new_time.duration_since(self.time));
@@ -396,6 +401,16 @@ impl MainWindow {
         }
 
         self.render_movie_if_needed();
+
+        let elapsed = start.elapsed();
+        self.frame_times.push_back(elapsed.as_secs_f64() * 1000.0);
+        if self.frame_times.len() > 500 {
+            self.frame_times.pop_front();
+        }
+        self.frame += 1;
+        if self.frame % 60 == 0 {
+            eprintln!("Avg {}ms", self.frame_times.iter().sum::<f64>() / self.frame_times.len() as f64);
+        }
     }
 
     fn handle_player_event(&mut self, event: PlayerEvent) -> bool {
@@ -591,6 +606,8 @@ impl ApplicationHandler<RuffleEvent> for App {
                 time: Instant::now(),
                 next_frame_time: None,
                 event_loop_proxy,
+                frame_times: VecDeque::with_capacity(501),
+                frame: 0,
             });
         }
     }

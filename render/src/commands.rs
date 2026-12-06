@@ -37,6 +37,7 @@ pub trait CommandHandler {
 pub enum RenderBlendMode {
     Builtin(BlendMode),
     Shader(PixelBenderShaderHandle),
+    Replace
 }
 
 #[derive(Debug, Default, Clone)]
